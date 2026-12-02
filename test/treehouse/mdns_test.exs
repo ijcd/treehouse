@@ -100,4 +100,68 @@ defmodule Treehouse.MdnsTest do
       refute Process.alive?(pid)
     end
   end
+
+  describe "DnsSd child lifecycle (fake dns-sd that never exits, like the real one)" do
+    setup do
+      dir = Path.join(System.tmp_dir!(), "treehouse-dnssd-#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+      fake = Path.join(dir, "dns-sd")
+      # Like dns-sd: never exits, writes nothing after start, holds its inherited stderr.
+      # `tail -f "$0"` keeps this dir in argv so pgrep can find it.
+      File.write!(fake, ~s|#!/bin/sh\necho noise >&2\nexec tail -f "$0" >/dev/null\n|)
+      File.chmod!(fake, 0o755)
+
+      on_exit(fn ->
+        System.cmd("pkill", ["-f", dir])
+        File.rm_rf!(dir)
+      end)
+
+      %{dir: dir, fake: fake}
+    end
+
+    test "unregister/1 stops the OS process", %{dir: dir, fake: fake} do
+      Application.put_env(:treehouse, :system_adapter, Treehouse.MockSystem)
+      Hammox.set_mox_global()
+      on_exit(fn -> Application.delete_env(:treehouse, :system_adapter) end)
+      Hammox.stub(Treehouse.MockSystem, :find_executable, fn "dns-sd" -> fake end)
+
+      {:ok, pid} = Treehouse.Mdns.DnsSd.register("life", "127.0.0.1", 4000)
+      assert eventually(fn -> os_running?(dir) end)
+
+      :ok = Treehouse.Mdns.unregister(pid)
+      assert eventually(fn -> not os_running?(dir) end)
+    end
+
+    test "a BEAM that registers and exits leaves no child and no open pipe", %{dir: dir} do
+      ebin = Treehouse.Mdns.DnsSd |> :code.which() |> to_string() |> Path.dirname()
+
+      code =
+        ~s|{:ok, _} = Treehouse.Mdns.DnsSd.register("e2e", "127.0.0.1", 4000); Process.sleep(300)|
+
+      elixir = System.find_executable("elixir")
+      env = [{"PATH", dir <> ":" <> System.get_env("PATH")}]
+
+      # `| cat` only returns once every holder of the pipe (incl. a leaked child) is gone
+      task =
+        Task.async(fn ->
+          System.cmd("sh", ["-c", ~s|"$0" -pa "$1" -e "$2" 2>&1 \| cat|, elixir, ebin, code],
+            env: env
+          )
+        end)
+
+      assert {:ok, {output, 0}} = Task.yield(task, 10_000) || Task.shutdown(task, :brutal_kill)
+      refute output =~ "noise", "dns-sd stderr leaked into the caller's stderr"
+      assert eventually(fn -> not os_running?(dir) end)
+    end
+  end
+
+  defp os_running?(marker), do: match?({_, 0}, System.cmd("pgrep", ["-f", marker]))
+
+  defp eventually(fun, tries \\ 50) do
+    cond do
+      fun.() -> true
+      tries == 0 -> false
+      true -> Process.sleep(100) && eventually(fun, tries - 1)
+    end
+  end
 end

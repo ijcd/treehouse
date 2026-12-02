@@ -10,6 +10,18 @@ defmodule Treehouse.Mdns.DnsSd do
 
   require Logger
 
+  # dns-sd runs until killed and never reads stdin. Erlang doesn't kill a port's OS process,
+  # so a bare port leaves it running after unregister/1 or BEAM exit — orphaned to launchd,
+  # still announcing, and holding the caller's stderr (`mix run ... | tail` never ends).
+  # sh runs it and kills it once the port's stdin closes (port closed, owner gone, BEAM gone).
+  @reaper ~S"""
+  exec 3<&0
+  "$@" 3<&- <&- &
+  child=$!
+  { read -r _ <&3; kill "$child"; } >/dev/null 2>&1 &
+  wait "$child"
+  """
+
   @impl true
   def register(name, ip, port, opts \\ []) do
     {cmd, args} = build_command(name, ip, port, opts)
@@ -21,10 +33,11 @@ defmodule Treehouse.Mdns.DnsSd do
     pid =
       spawn(fn ->
         port_ref =
-          Port.open({:spawn_executable, Treehouse.System.find_executable(cmd)}, [
+          Port.open({:spawn_executable, "/bin/sh"}, [
             :binary,
             :exit_status,
-            args: args
+            :stderr_to_stdout,
+            args: ["-c", @reaper, cmd, Treehouse.System.find_executable(cmd) | args]
           ])
 
         monitor_port(port_ref, hostname)

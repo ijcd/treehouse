@@ -29,7 +29,7 @@ Add to `mix.exs`:
 
 ```elixir
 def deps do
-  [{:treehouse, github: "ijcd/treehouse", tag: "v0.2.0", only: :dev}]
+  [{:treehouse, github: "ijcd/treehouse", tag: "v0.2.1", only: :dev}]
 end
 ```
 
