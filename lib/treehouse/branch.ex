@@ -2,7 +2,8 @@ defmodule Treehouse.Branch do
   @moduledoc """
   Branch/context detection and name sanitization.
 
-  Default implementation uses git. Could also be static, env var, etc.
+  Default adapter (`Treehouse.Branch.Auto`) uses the jj workspace name inside a
+  jj repo, else the git branch. Swap via `config :treehouse, :branch_adapter`.
   """
 
   @doc """
@@ -14,14 +15,14 @@ defmodule Treehouse.Branch do
   Returns the configured adapter module.
   """
   def adapter do
-    Application.get_env(:treehouse, :branch_adapter, __MODULE__.Git)
+    Application.get_env(:treehouse, :branch_adapter, __MODULE__.Auto)
   end
 
   @doc """
   Returns the current branch name.
   Uses cwd if no path specified.
 
-  Delegates to configured adapter (default: git).
+  Delegates to configured adapter (default: jj, then git).
   """
   @spec current(String.t() | nil) :: {:ok, String.t()} | {:error, String.t()}
   def current(path \\ nil) do

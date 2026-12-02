@@ -21,7 +21,7 @@ Application.put_env(:treehouse, :registry_adapter, Treehouse.MockRegistry)
 ## Architecture
 
 Adapter pattern throughout:
-- `Treehouse.Branch` -> `Branch.Git`
+- `Treehouse.Branch` -> `Branch.Auto` (default: `Branch.Jj` workspace name, else `Branch.Git`; detached HEAD = error)
 - `Treehouse.Loopback` -> `Loopback.Darwin`, `Loopback.Linux`, `Loopback.Unsupported`
 - `Treehouse.Mdns` -> `Mdns.DnsSd`
 - `Treehouse.Registry` -> `Registry.Sqlite`

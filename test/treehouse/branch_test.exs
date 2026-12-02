@@ -1,38 +1,45 @@
 defmodule Treehouse.BranchTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
+
+  import Treehouse.VcsFixtures
 
   alias Treehouse.Branch
 
-  describe "current/0" do
-    test "returns current git branch name" do
-      # We're in a git repo, so this should work
-      {:ok, branch} = Branch.current()
-      assert is_binary(branch)
-      assert String.length(branch) > 0
+  # File.cd!/2 changes the VM-wide cwd — hence async: false.
+  describe "current/0 defaults to cwd" do
+    test "Branch.current/0 uses the default adapter on cwd" do
+      ws = jj_workspace!(jj_repo!(), "cwd-ws")
+      assert File.cd!(ws, &Branch.current/0) == {:ok, "cwd-ws"}
+    end
+
+    test "Git.current/0" do
+      assert File.cd!(git_repo!("cwd-branch"), &Treehouse.Branch.Git.current/0) ==
+               {:ok, "cwd-branch"}
+    end
+
+    test "Jj.current/0" do
+      assert File.cd!(jj_repo!(), &Treehouse.Branch.Jj.current/0) == {:ok, "default"}
+    end
+
+    test "Auto.current/0" do
+      assert File.cd!(git_repo!("auto-cwd"), &Treehouse.Branch.Auto.current/0) ==
+               {:ok, "auto-cwd"}
     end
   end
 
   describe "current/1 with path" do
     test "returns branch for given path" do
-      {:ok, branch} = Branch.current(File.cwd!())
-      assert is_binary(branch)
+      assert Branch.current(git_repo!("by-path")) == {:ok, "by-path"}
     end
 
-    test "returns error for non-git directory" do
-      assert {:error, _} = Branch.current("/")
+    test "returns error outside any repo" do
+      assert {:error, _} = Branch.current(tmp_dir!())
     end
   end
 
-  describe "Git adapter directly" do
-    test "current/0 without args uses cwd" do
-      # This exercises the default argument clause
-      {:ok, branch} = Treehouse.Branch.Git.current()
-      assert is_binary(branch)
-    end
-
-    test "returns error for non-git directory" do
-      {:error, msg} = Treehouse.Branch.Git.current("/")
-      assert msg =~ "not a git repository"
+  describe "adapter/0" do
+    test "defaults to Auto" do
+      assert Branch.adapter() == Treehouse.Branch.Auto
     end
   end
 

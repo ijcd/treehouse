@@ -1,6 +1,16 @@
 defmodule Mix.Tasks.TreehouseTest do
   use ExUnit.Case, async: false
 
+  alias Mix.Tasks.Treehouse, as: TreehouseTask
+
+  alias Mix.Tasks.Treehouse.Allocate
+  alias Mix.Tasks.Treehouse.Config
+  alias Mix.Tasks.Treehouse.Doctor
+  alias Mix.Tasks.Treehouse.Info
+  alias Mix.Tasks.Treehouse.List
+  alias Mix.Tasks.Treehouse.Loopback
+  alias Mix.Tasks.Treehouse.Release
+
   import ExUnit.CaptureIO
   import Hammox
   import Treehouse.TestFixtures
@@ -25,7 +35,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "shows help" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.run([])
+          TreehouseTask.run([])
         end)
 
       assert output =~ "Commands for managing Treehouse IP allocations"
@@ -37,7 +47,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "shows no allocations when empty" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.List.run([])
+          List.run([])
         end)
 
       assert output =~ "No allocations"
@@ -48,7 +58,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.List.run([])
+          List.run([])
         end)
 
       assert output =~ "BRANCH"
@@ -63,7 +73,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.List.run([])
+          List.run([])
         end)
 
       # Should be truncated to 20 chars with ".." at end (18 + 2)
@@ -77,7 +87,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "shows no allocation for unknown branch" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Info.run(["unknown-branch"])
+          Info.run(["unknown-branch"])
         end)
 
       assert output =~ "No allocation for treehouse:unknown-branch"
@@ -88,7 +98,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Info.run(["info-test"])
+          Info.run(["info-test"])
         end)
 
       assert output =~ "Project:    treehouse"
@@ -100,14 +110,16 @@ defmodule Mix.Tasks.TreehouseTest do
     end
 
     test "uses current branch when no arg given" do
-      # This will use real git, which should work in repo
+      {:ok, _} = Treehouse.allocate("cwd-branch")
+      Hammox.expect(Treehouse.MockBranch, :current, fn nil -> {:ok, "cwd-branch"} end)
+      Application.put_env(:treehouse, :branch_adapter, Treehouse.MockBranch)
+
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Info.run([])
+          Info.run([])
         end)
 
-      # Should either find allocation or report none - either is valid
-      assert output =~ "allocation" or output =~ "Branch:"
+      assert output =~ "Branch:     cwd-branch"
     end
   end
 
@@ -117,7 +129,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Release.run(["release-test"])
+          Release.run(["release-test"])
         end)
 
       assert output =~ "Released allocation for: treehouse:release-test"
@@ -129,21 +141,22 @@ defmodule Mix.Tasks.TreehouseTest do
     test "releases non-existent branch is ok" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Release.run(["nonexistent"])
+          Release.run(["nonexistent"])
         end)
 
       assert output =~ "Released allocation for: treehouse:nonexistent"
     end
 
     test "uses current branch when no arg given" do
-      # This tests the {:ok, branch} -> branch path in get_current_branch
+      Hammox.expect(Treehouse.MockBranch, :current, fn nil -> {:ok, "cwd-branch"} end)
+      Application.put_env(:treehouse, :branch_adapter, Treehouse.MockBranch)
+
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Release.run([])
+          Release.run([])
         end)
 
-      # Should release (whether allocation existed or not)
-      assert output =~ "Released allocation for:"
+      assert output =~ "Released allocation for: treehouse:cwd-branch"
     end
   end
 
@@ -151,7 +164,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "allocates IP for specified branch" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Allocate.run(["allocate-test"])
+          Allocate.run(["allocate-test"])
         end)
 
       assert output =~ "Allocated IP for treehouse:allocate-test"
@@ -161,13 +174,15 @@ defmodule Mix.Tasks.TreehouseTest do
     end
 
     test "allocates IP for current branch when no arg given" do
+      Hammox.expect(Treehouse.MockBranch, :current, fn nil -> {:ok, "cwd-branch"} end)
+      Application.put_env(:treehouse, :branch_adapter, Treehouse.MockBranch)
+
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Allocate.run([])
+          Allocate.run([])
         end)
 
-      # Should allocate for whatever current branch is
-      assert output =~ "Allocated IP for treehouse:"
+      assert output =~ "Allocated IP for treehouse:cwd-branch"
       assert output =~ "IP:"
     end
 
@@ -176,7 +191,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Allocate.run(["same-branch-test"])
+          Allocate.run(["same-branch-test"])
         end)
 
       assert output =~ ip1
@@ -203,7 +218,7 @@ defmodule Mix.Tasks.TreehouseTest do
       stderr =
         capture_io(:stderr, fn ->
           capture_io(fn ->
-            Mix.Tasks.Treehouse.Allocate.run(["no-loopback-branch"])
+            Allocate.run(["no-loopback-branch"])
           end)
         end)
 
@@ -245,7 +260,7 @@ defmodule Mix.Tasks.TreehouseTest do
         capture_log(fn ->
           capture_io(:stderr, fn ->
             capture_io(fn ->
-              Mix.Tasks.Treehouse.Allocate.run(["branch3"])
+              Allocate.run(["branch3"])
             end)
           end)
         end)
@@ -258,7 +273,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "shows loopback aliases section" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run([])
+          Doctor.run([])
         end)
 
       assert output =~ "=== Loopback Aliases ==="
@@ -269,7 +284,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "shows registry section" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run([])
+          Doctor.run([])
         end)
 
       assert output =~ "=== Registry ==="
@@ -279,7 +294,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "shows allocations section" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run([])
+          Doctor.run([])
         end)
 
       assert output =~ "=== Current Allocations ==="
@@ -290,7 +305,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run([])
+          Doctor.run([])
         end)
 
       assert output =~ "doctor-test"
@@ -309,7 +324,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run([])
+          Doctor.run([])
         end)
 
       assert output =~ "NOT CONFIGURED"
@@ -323,7 +338,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run([])
+          Doctor.run([])
         end)
 
       assert output =~ "IPs: 127.0.0.10, 127.0.0.11, 127.0.0.12"
@@ -340,7 +355,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run(["--ping"])
+          Doctor.run(["--ping"])
         end)
 
       assert output =~ "=== Connectivity Check ==="
@@ -355,7 +370,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run(["--ping"])
+          Doctor.run(["--ping"])
         end)
 
       assert output =~ "=== Connectivity Check ==="
@@ -368,7 +383,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run(["--ping-all"])
+          Doctor.run(["--ping-all"])
         end)
 
       assert output =~ "Pinging 2 IPs"
@@ -380,7 +395,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run(["--ping"])
+          Doctor.run(["--ping"])
         end)
 
       # Should sample 3 IPs (first, middle, last)
@@ -393,7 +408,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run(["--ping"])
+          Doctor.run(["--ping"])
         end)
 
       assert output =~ "Pinging 1 IP"
@@ -406,32 +421,32 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run(["--ping"])
+          Doctor.run(["--ping"])
         end)
 
       assert output =~ "Pinging 2 IPs"
     end
   end
 
-  describe "Mix.Tasks.Treehouse.Doctor.ping_args/2" do
+  describe "Doctor.ping_args/2" do
     test "returns macOS args on Darwin" do
-      args = Mix.Tasks.Treehouse.Doctor.ping_args("127.0.0.10", {:unix, :darwin})
+      args = Doctor.ping_args("127.0.0.10", {:unix, :darwin})
       assert args == ["-c", "1", "-t", "1", "127.0.0.10"]
     end
 
     test "returns Linux args on Linux" do
-      args = Mix.Tasks.Treehouse.Doctor.ping_args("127.0.0.10", {:unix, :linux})
+      args = Doctor.ping_args("127.0.0.10", {:unix, :linux})
       assert args == ["-c", "1", "-W", "1", "127.0.0.10"]
     end
 
     test "returns Windows args on Windows" do
-      args = Mix.Tasks.Treehouse.Doctor.ping_args("127.0.0.10", {:win32, :nt})
+      args = Doctor.ping_args("127.0.0.10", {:win32, :nt})
       assert args == ["-n", "1", "-w", "1000", "127.0.0.10"]
     end
 
     test "uses system OS type by default" do
       # This just verifies the function works without explicit OS type
-      args = Mix.Tasks.Treehouse.Doctor.ping_args("127.0.0.10")
+      args = Doctor.ping_args("127.0.0.10")
       assert is_list(args)
       assert length(args) == 5
     end
@@ -455,7 +470,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run(["--ping"])
+          Doctor.run(["--ping"])
         end)
 
       assert output =~ "Status: OK (1/1 reachable)"
@@ -478,7 +493,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run(["--ping"])
+          Doctor.run(["--ping"])
         end)
 
       assert output =~ "Status: ISSUES (2/2 unreachable)"
@@ -515,7 +530,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Doctor.run([])
+          Doctor.run([])
         end)
 
       assert output =~ "Error reading registry"
@@ -526,7 +541,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "outputs setup commands" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Loopback.run([])
+          Loopback.run([])
         end)
 
       # On macOS, should show ifconfig commands
@@ -546,7 +561,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "respects --start and --end options" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Loopback.run(["--start", "50", "--end", "52"])
+          Loopback.run(["--start", "50", "--end", "52"])
         end)
 
       assert output =~ "127.0.0.50"
@@ -558,7 +573,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "script mode outputs single line" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Loopback.run(["--script"])
+          Loopback.run(["--script"])
         end)
 
       assert output =~ "#!/bin/sh"
@@ -569,7 +584,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "pf mode outputs packet filter rules on macOS" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Loopback.run(["--pf"])
+          Loopback.run(["--pf"])
         end)
 
       case :os.type() do
@@ -589,7 +604,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "pf mode inserts nat-anchor after existing nat-anchors, not at end of pf.conf" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Loopback.run(["--pf", "--start", "10", "--end", "12"])
+          Loopback.run(["--pf", "--start", "10", "--end", "12"])
         end)
 
       case :os.type() do
@@ -620,7 +635,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Loopback.run(["--pf"])
+          Loopback.run(["--pf"])
         end)
 
       assert output =~ "Linux typically doesn't need hairpin NAT"
@@ -641,7 +656,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Loopback.run(["--pf"])
+          Loopback.run(["--pf"])
         end)
 
       assert output =~ "PF rules not available"
@@ -660,7 +675,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(:stderr, fn ->
-          Mix.Tasks.Treehouse.Allocate.run([])
+          Allocate.run([])
         end)
 
       assert output =~ "Error getting branch:"
@@ -675,7 +690,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(:stderr, fn ->
-          Mix.Tasks.Treehouse.Info.run([])
+          Info.run([])
         end)
 
       assert output =~ "Error getting branch:"
@@ -690,7 +705,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(:stderr, fn ->
-          Mix.Tasks.Treehouse.Release.run([])
+          Release.run([])
         end)
 
       assert output =~ "Error getting branch:"
@@ -728,7 +743,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(:stderr, fn ->
-          Mix.Tasks.Treehouse.List.run([])
+          List.run([])
         end)
 
       assert output =~ "Error:"
@@ -756,7 +771,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(:stderr, fn ->
-          Mix.Tasks.Treehouse.Info.run(["some-branch"])
+          Info.run(["some-branch"])
         end)
 
       assert output =~ "Error:"
@@ -784,7 +799,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(:stderr, fn ->
-          Mix.Tasks.Treehouse.Release.run(["some-branch"])
+          Release.run(["some-branch"])
         end)
 
       assert output =~ "Error:"
@@ -812,7 +827,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       output =
         capture_io(:stderr, fn ->
-          Mix.Tasks.Treehouse.Allocate.run(["some-branch"])
+          Allocate.run(["some-branch"])
         end)
 
       assert output =~ "Error:"
@@ -823,7 +838,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "shows current configuration" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Config.run([])
+          Config.run([])
         end)
 
       assert output =~ "Treehouse Configuration"
@@ -833,7 +848,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "sets ip_range_start" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Config.run(["--start", "20"])
+          Config.run(["--start", "20"])
         end)
 
       assert output =~ "Set ip_range_start = 20"
@@ -843,7 +858,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "sets ip_range_end" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Config.run(["--end", "80"])
+          Config.run(["--end", "80"])
         end)
 
       assert output =~ "Set ip_range_end = 80"
@@ -853,7 +868,7 @@ defmodule Mix.Tasks.TreehouseTest do
     test "sets both start and end" do
       output =
         capture_io(fn ->
-          Mix.Tasks.Treehouse.Config.run(["--start", "30", "--end", "70"])
+          Config.run(["--start", "30", "--end", "70"])
         end)
 
       assert output =~ "Set ip_range_start = 30"
@@ -892,7 +907,7 @@ defmodule Mix.Tasks.TreehouseTest do
       # Capture both stdout (to suppress noise) and stderr (to check error)
       {_stdout, stderr} =
         capture_io_both(fn ->
-          Mix.Tasks.Treehouse.Config.run(["--start", "20"])
+          Config.run(["--start", "20"])
         end)
 
       assert stderr =~ "Error setting"
@@ -928,7 +943,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       {_stdout, stderr} =
         capture_io_both(fn ->
-          Mix.Tasks.Treehouse.Config.run([])
+          Config.run([])
         end)
 
       assert stderr =~ "Error reading config"
@@ -964,7 +979,7 @@ defmodule Mix.Tasks.TreehouseTest do
 
       {_stdout, stderr} =
         capture_io_both(fn ->
-          Mix.Tasks.Treehouse.Config.run([])
+          Config.run([])
         end)
 
       assert stderr =~ "Error reading config"

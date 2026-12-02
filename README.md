@@ -29,7 +29,7 @@ Add to `mix.exs`:
 
 ```elixir
 def deps do
-  [{:treehouse, "~> 0.1.0"}]
+  [{:treehouse, github: "ijcd/treehouse", tag: "v0.2.0", only: :dev}]
 end
 ```
 
@@ -154,6 +154,21 @@ This adds packet filter rules that allow hairpin routing on the loopback interfa
 }
 ```
 
+## Branch Detection
+
+`{branch}` in `{branch}.{project}.local` comes from `Treehouse.Branch.current/1`. The default
+adapter `Treehouse.Branch.Auto` picks:
+
+| Checkout | `{branch}` |
+|---|---|
+| jj workspace (branchspace or colocated default) | jj workspace name — `default`, `my-feature`, ... |
+| plain git, on a branch | git branch name |
+| git detached HEAD | `{:error, "detached HEAD in <dir>"}` |
+| neither | `{:error, "no jj workspace or git branch in <dir>: ..."}` |
+
+jj wins over git in colocated repos. Override with `config :treehouse, :branch_adapter, MyAdapter`
+or pass `branch:` to `Treehouse.setup/1`.
+
 ## Phoenix Integration
 
 Treehouse integrates with Phoenix by configuring the endpoint to bind to a branch-specific IP.
@@ -199,7 +214,7 @@ end
 
 **Behavior**: Branch is always detected when you run `mix phx.server`, regardless of compilation state. The `if config_env() == :dev` guard ensures this only runs in development.
 
-**Trade-off**: Slightly more verbose, but guarantees the IP always matches your current git branch.
+**Trade-off**: Slightly more verbose, but guarantees the IP always matches your current workspace/branch.
 
 ### What You Get
 
@@ -208,7 +223,7 @@ After setup, `treehouse` contains everything needed for Phoenix:
 ```elixir
 %{
   project: "myapp",           # From Mix.Project or config
-  branch: "feature-login",    # From git
+  branch: "feature-login",    # jj workspace or git branch
   ip: "127.0.0.42",          # Allocated IP string
   ip_tuple: {127, 0, 0, 42}, # For endpoint :http config
   hostname: "feature-login.myapp.local",  # For :url config

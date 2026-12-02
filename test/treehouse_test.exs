@@ -81,9 +81,11 @@ defmodule TreehouseTest do
       assert info.sanitized_name == "feature-my-branch.treehouse"
     end
 
-    test "current returns current branch" do
-      {:ok, branch} = Treehouse.Branch.current()
-      assert is_binary(branch)
+    test "current delegates to the configured adapter" do
+      expect(Treehouse.MockBranch, :current, fn nil -> {:ok, "mocked"} end)
+      Application.put_env(:treehouse, :branch_adapter, Treehouse.MockBranch)
+
+      assert Treehouse.Branch.current() == {:ok, "mocked"}
     end
   end
 
@@ -114,11 +116,13 @@ defmodule TreehouseTest do
     end
 
     test "uses auto-detected branch when not specified" do
+      expect(Treehouse.MockBranch, :current, fn nil -> {:ok, "detected"} end)
+      Application.put_env(:treehouse, :branch_adapter, Treehouse.MockBranch)
+
       {:ok, config} = Treehouse.setup(port: 4000, mdns: false)
 
-      # Should use current git branch
-      {:ok, current_branch} = Treehouse.Branch.current()
-      assert config.branch == current_branch
+      assert config.branch == "detected"
+      assert config.hostname == "detected.treehouse.local"
     end
 
     test "allows project override" do
